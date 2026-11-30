@@ -93,6 +93,17 @@ confidence-threshold = 0.93
 # `default`, `unlicensed`, `copyleft`, `allow-osi-fsf-free`, `deny` are
 # DEPRECATED in cargo-deny v0.19.x and emit errors. Do NOT add them.
 
+[[licenses.exceptions]]
+# notify 9 uses this crate for watcher hashing. Audited the locked crates.io
+# 0.8.21 LICENSE against https://github.com/DoumanAsh/xxhash-rust: BSL-1.0 is
+# the permissive Boost Software License, not the Business Source License.
+# Retain its copyright/license when redistributing source; the license exempts
+# compiled machine-executable object code. Keep this approval crate/version
+# scoped so new dependencies and future license changes still need review.
+name = "xxhash-rust"
+version = "=0.8.21"
+allow = ["BSL-1.0"]
+
 [bans]
 # Phase 24 D-10 decision: keep multiple-versions at "warn" (not promoted to "deny").
 # Rationale: the ci.yml ERROR-gate on license/advisory/ban violations is the
