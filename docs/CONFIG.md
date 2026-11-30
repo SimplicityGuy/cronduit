@@ -474,15 +474,15 @@ AWS_ACCESS_KEY_ID = "${AWS_ACCESS_KEY_ID}"
 AWS_SECRET_ACCESS_KEY = "${AWS_SECRET_ACCESS_KEY}"
 ```
 
-Environment variables set in the docker container's `Env` when Cronduit creates it, as `KEY=VALUE` pairs on top of the image's own environment (a `[jobs.env]` key overrides an image variable of the same name). Values support env var interpolation via `${VAR}` — Cronduit resolves the reference at parse time by reading the host process's environment, then wraps the resolved value in `secrecy::SecretString` so it never appears in `Debug` output, log lines, metric labels, the web UI, or the `config_json` stored in the database.
+Environment variables set for the job process as `KEY=VALUE` pairs. Docker jobs receive them on top of the image's own environment; command and script jobs inherit Cronduit's environment and then receive these per-job values, which override inherited values with the same key. Values support env var interpolation via `${VAR}` — Cronduit resolves the reference at parse time by reading the host process's environment, then wraps the resolved value in `secrecy::SecretString` so it is redacted from `Debug` output and is not written by Cronduit to logs, metric labels, the web UI, or `config_json`. A job can still expose a value if it prints it to stdout or stderr, which Cronduit captures as run output.
 
-How the values reach the container: Cronduit keeps the resolved `[jobs.env]` of every job **in memory**, keyed by job name, and hands it to the Docker executor when a run starts. The values are exposed only when the container's `Env` is built. They are never written to the database: the `jobs.config_json` column stores `env_keys` (the key names only). On every successful [reload](#hot-reload) Cronduit re-reads the file, re-interpolates `${VAR}` and rebuilds the in-memory env, so an edited value, an added or removed key, or a rotated secret applies to the **next** run without a restart. A run already in progress keeps the env it started with. A failed reload leaves the previous env in place.
+How the values reach each job: Cronduit keeps the resolved `[jobs.env]` of every job **in memory**, keyed by job name, and passes it to the executor when a run starts. Values are exposed only while building the Docker container environment or the command/script child environment. They are never written to the database: the `jobs.config_json` column stores `env_keys` (the key names only). On every successful [reload](#hot-reload) Cronduit re-reads the file, re-interpolates `${VAR}` and rebuilds the in-memory env, so an edited value, an added or removed key, or a rotated secret applies to the **next** run without a restart. A run already in progress keeps the env it started with. A failed reload leaves the previous env in place.
 
 > **Cronduit 1.3.1 and earlier did not pass `[jobs.env]` to docker containers at all** (the executor read env back from `config_json`, which holds only key names). Upgrade if a docker job depends on `[jobs.env]`.
 
 **env is NOT merged from `[defaults]`.** `[defaults]` has no `env` field, and each job's env block is its own: `use_defaults = false` neither adds nor removes env. The `env` field is also never hashed into `config_hash`, so changes to secret values do not trigger phantom "config changed" updates (the job reports as `unchanged` on reload, but the new values still apply to the next run), and the values never appear in any audit log.
 
-`[jobs.env]` is only applied to **docker** jobs. Command and script jobs do **not** receive it: a `[jobs.env]` block on a command or script job is accepted by the parser but ignored. Those jobs inherit the Cronduit process's own environment (with `PATH`, `HOME`, and a few other basics), so set the variables they need on the Cronduit process itself (for example the compose file's `environment:` block). A future release may add per-job env for command/script too — track issues on the repo if you need this.
+`[jobs.env]` applies to **docker, command, and script** jobs. Command and script processes inherit Cronduit's environment, including `PATH` and `HOME`, and `[jobs.env]` overrides matching inherited variables or adds new ones. Keep secrets in `[jobs.env]` via `${VAR}` interpolation; Cronduit passes resolved values directly to the child process and does not log the env map. Avoid commands or scripts that print secret values, since child stdout and stderr are stored as run logs.
 
 ## Cron syntax
 
@@ -598,7 +598,7 @@ HEALTHCHECK_URL = "${HEALTHCHECK_URL}"
 
 Here the outer `${HEALTHCHECK_URL}` is interpolated by Cronduit at parse time into `[jobs.env]`, then the inner `$HEALTHCHECK_URL` is expanded by `sh -c` inside the container at runtime. Two-step interpolation keeps parse-time config separate from runtime shell expansion.
 
-Command and script jobs do not receive `[jobs.env]` (see [`[jobs.env]`](#jobsenv--environment-variables)). For them, `$VAR` in `command = "sh -c '...'"` or in a script resolves at runtime against the environment Cronduit itself was started with, so set the variable on the Cronduit process (for example the compose file's `environment:` block) instead.
+Command and script jobs receive `[jobs.env]` (see [`[jobs.env]`](#jobsenv--environment-variables)) in their child process environment. For them, `$VAR` in `command = "sh -c '...'"` or in a script resolves at runtime using the inherited Cronduit environment plus per-job `[jobs.env]` values; per-job values take precedence.
 
 ## Validation
 
