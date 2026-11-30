@@ -46,7 +46,7 @@ humantime = "2.3.0"
 humantime-serde = "1.1.1"
 
 # Cron
-croner = "4.0"
+croner = "5.0"
 
 # CLI
 clap = { version = "4.6", features = ["derive", "env"] }
@@ -140,7 +140,7 @@ async-stream = "0.3"
 
 # MIME type guessing for embedded assets
 mime_guess = "2"
-notify = "8.2"
+notify = "9.0"
 
 [features]
 # Opt-in feature gate for test suites that require real backing services
