@@ -310,8 +310,15 @@ async fn continue_run(
                 });
             match config.command {
                 Some(cmd) => {
-                    command::execute_command(&cmd, timeout, cancel, sender.clone(), &run_control)
-                        .await
+                    command::execute_command(
+                        &cmd,
+                        &env,
+                        timeout,
+                        cancel,
+                        sender.clone(),
+                        &run_control,
+                    )
+                    .await
                 }
                 None => {
                     sender.close();
@@ -337,6 +344,7 @@ async fn continue_run(
                     super::script::execute_script(
                         &body,
                         "#!/bin/sh",
+                        &env,
                         timeout,
                         cancel,
                         sender.clone(),

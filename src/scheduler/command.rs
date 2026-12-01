@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use secrecy::ExposeSecret;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
@@ -200,6 +201,7 @@ fn kill_process_group(child: &tokio::process::Child) {
 /// `execute_child` can distinguish operator-Stop from shutdown (SCHED-10).
 pub async fn execute_command(
     command_str: &str,
+    env: &super::job_env::JobEnv,
     timeout: Duration,
     cancel: CancellationToken,
     sender: LogSender,
@@ -227,6 +229,9 @@ pub async fn execute_command(
 
     let child = match Command::new(&argv[0])
         .args(&argv[1..])
+        // Secret values are exposed only while building the child process
+        // environment. They are never formatted or logged by the executor.
+        .envs(env.iter().map(|(key, value)| (key, value.expose_secret())))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .process_group(0)
@@ -250,6 +255,7 @@ pub async fn execute_command(
 mod tests {
     use super::*;
     use crate::scheduler::control::{RunControl, StopReason};
+    use crate::scheduler::job_env::JobEnv;
     use crate::scheduler::log_pipeline;
 
     #[tokio::test]
@@ -257,8 +263,15 @@ mod tests {
         let (tx, rx) = log_pipeline::channel(256);
         let cancel = CancellationToken::new();
         let control = RunControl::new(cancel.clone());
-        let result =
-            execute_command("echo hello", Duration::from_secs(5), cancel, tx, &control).await;
+        let result = execute_command(
+            "echo hello",
+            &JobEnv::default(),
+            Duration::from_secs(5),
+            cancel,
+            tx,
+            &control,
+        )
+        .await;
         assert_eq!(result.status, RunStatus::Success);
         assert_eq!(result.exit_code, Some(0));
         let batch = rx.drain_batch(256);
@@ -268,12 +281,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn execute_command_applies_job_env_over_inherited_values() {
+        use secrecy::SecretString;
+        use std::collections::BTreeMap;
+
+        let inherited_path = std::env::var("PATH").expect("test process has PATH");
+        let env = std::sync::Arc::new(BTreeMap::from([
+            ("HOME".to_string(), SecretString::from("job-home")),
+            ("QOB_JOB_VALUE".to_string(), SecretString::from("job-value")),
+        ]));
+        let (tx, rx) = log_pipeline::channel(256);
+        let cancel = CancellationToken::new();
+        let control = RunControl::new(cancel.clone());
+        let result = execute_command(
+            "sh -c 'printf \"%s|%s|%s\" \"$HOME\" \"$PATH\" \"$QOB_JOB_VALUE\"'",
+            &env,
+            Duration::from_secs(5),
+            cancel,
+            tx,
+            &control,
+        )
+        .await;
+
+        assert_eq!(result.status, RunStatus::Success);
+        let output: String = rx
+            .drain_batch(256)
+            .into_iter()
+            .filter(|line| line.stream == "stdout")
+            .map(|line| line.line)
+            .collect();
+        assert_eq!(output, format!("job-home|{inherited_path}|job-value"));
+    }
+
+    #[tokio::test]
     async fn execute_stderr_capture() {
         let (tx, rx) = log_pipeline::channel(256);
         let cancel = CancellationToken::new();
         let control = RunControl::new(cancel.clone());
         let result = execute_command(
             "sh -c 'echo err >&2'",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -294,6 +341,7 @@ mod tests {
         let control = RunControl::new(cancel.clone());
         let result = execute_command(
             "sh -c 'exit 42'",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -311,6 +359,7 @@ mod tests {
         let control = RunControl::new(cancel.clone());
         let result = execute_command(
             "sh -c 'echo before-timeout; sleep 30'",
+            &JobEnv::default(),
             Duration::from_millis(200),
             cancel,
             tx,
@@ -333,8 +382,15 @@ mod tests {
         let cancel = CancellationToken::new();
         let control = RunControl::new(cancel.clone());
         cancel.cancel(); // cancel immediately
-        let result =
-            execute_command("sleep 30", Duration::from_secs(30), cancel, tx, &control).await;
+        let result = execute_command(
+            "sleep 30",
+            &JobEnv::default(),
+            Duration::from_secs(30),
+            cancel,
+            tx,
+            &control,
+        )
+        .await;
         assert_eq!(result.status, RunStatus::Shutdown);
     }
 
@@ -348,7 +404,15 @@ mod tests {
         let control_for_stop = control.clone();
 
         let handle = tokio::spawn(async move {
-            execute_command("sleep 30", Duration::from_secs(600), cancel, tx, &control).await
+            execute_command(
+                "sleep 30",
+                &JobEnv::default(),
+                Duration::from_secs(600),
+                cancel,
+                tx,
+                &control,
+            )
+            .await
         });
 
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -378,7 +442,15 @@ mod tests {
         let cancel_for_shutdown = cancel.clone();
 
         let handle = tokio::spawn(async move {
-            execute_command("sleep 30", Duration::from_secs(600), cancel, tx, &control).await
+            execute_command(
+                "sleep 30",
+                &JobEnv::default(),
+                Duration::from_secs(600),
+                cancel,
+                tx,
+                &control,
+            )
+            .await
         });
 
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -7,6 +7,7 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
+use secrecy::ExposeSecret;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
@@ -28,6 +29,7 @@ use super::log_pipeline::LogSender;
 pub async fn execute_script(
     script_body: &str,
     shebang: &str,
+    env: &super::job_env::JobEnv,
     timeout: Duration,
     cancel: CancellationToken,
     sender: LogSender,
@@ -88,6 +90,9 @@ pub async fn execute_script(
 
     // Spawn the script
     let child = match Command::new(&path)
+        // Secret values are exposed only while building the child process
+        // environment. They are never formatted or logged by the executor.
+        .envs(env.iter().map(|(key, value)| (key, value.expose_secret())))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .process_group(0)
@@ -117,6 +122,7 @@ pub async fn execute_script(
 mod tests {
     use super::*;
     use crate::scheduler::control::{RunControl, StopReason};
+    use crate::scheduler::job_env::JobEnv;
     use crate::scheduler::log_pipeline;
     use tempfile::NamedTempFile;
 
@@ -128,6 +134,7 @@ mod tests {
         let result = execute_script(
             "echo script-out",
             "#!/bin/sh",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -148,6 +155,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn execute_script_applies_job_env_over_inherited_values() {
+        use secrecy::SecretString;
+        use std::collections::BTreeMap;
+
+        let inherited_path = std::env::var("PATH").expect("test process has PATH");
+        let env = std::sync::Arc::new(BTreeMap::from([
+            ("HOME".to_string(), SecretString::from("script-home")),
+            (
+                "QOB_JOB_VALUE".to_string(),
+                SecretString::from("script-value"),
+            ),
+        ]));
+        let (tx, rx) = log_pipeline::channel(256);
+        let cancel = CancellationToken::new();
+        let control = RunControl::new(cancel.clone());
+        let result = execute_script(
+            "printf '%s|%s|%s' \"$HOME\" \"$PATH\" \"$QOB_JOB_VALUE\"",
+            "#!/bin/sh",
+            &env,
+            Duration::from_secs(5),
+            cancel,
+            tx,
+            &control,
+        )
+        .await;
+
+        assert_eq!(result.status, RunStatus::Success);
+        let output: String = rx
+            .drain_batch(256)
+            .into_iter()
+            .filter(|line| line.stream == "stdout")
+            .map(|line| line.line)
+            .collect();
+        assert_eq!(output, format!("script-home|{inherited_path}|script-value"));
+    }
+
+    #[tokio::test]
     async fn execute_script_nonzero_exit() {
         let (tx, _rx) = log_pipeline::channel(256);
         let cancel = CancellationToken::new();
@@ -155,6 +199,7 @@ mod tests {
         let result = execute_script(
             "exit 42",
             "#!/bin/sh",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -176,6 +221,7 @@ mod tests {
         let result = execute_script(
             "echo $0",
             "#!/bin/sh",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -211,6 +257,7 @@ mod tests {
         let result = execute_script(
             "echo done",
             "#!/bin/sh",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -234,6 +281,7 @@ mod tests {
         let result = execute_script(
             "echo default-shell",
             "",
+            &JobEnv::default(),
             Duration::from_secs(5),
             cancel,
             tx,
@@ -268,6 +316,7 @@ mod tests {
             execute_script(
                 "sleep 30",
                 "#!/bin/sh",
+                &JobEnv::default(),
                 Duration::from_secs(600),
                 cancel,
                 tx,

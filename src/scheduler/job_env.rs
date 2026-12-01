@@ -1,5 +1,5 @@
 //! Resolved per-job `[jobs.env]` values, carried from the in-memory config to
-//! the Docker executor.
+//! the job executors.
 //!
 //! `[jobs.env]` values are `SecretString`s resolved at config load (`${VAR}`
 //! interpolation runs over the whole file before TOML parsing). They are
@@ -11,9 +11,9 @@
 //! the [`JobEnv`] for its job at spawn time (an `Arc` clone, so an in-flight
 //! run keeps the env it started with, like its cloned `DbJob`).
 //!
-//! The values are exposed only when the Docker executor builds the container's
-//! `Env` vector (`docker::container_env`). They never reach `config_json`, the
-//! jobs table, logs, the web UI or metrics.
+//! The values are exposed only when a Docker container or command/script child
+//! process environment is built. They never reach `config_json`, the jobs
+//! table, logs, the web UI or metrics.
 //!
 //! ```mermaid
 //! flowchart LR
@@ -21,7 +21,7 @@
 //!     CFG -->|build_job_env_map| MAP["JobEnvMap<br/>(keyed by job name)"]
 //!     CFG -->|serialize_config_json| DB[("jobs.config_json<br/>env_keys only")]
 //!     MAP -->|SchedulerLoop::env_for| RUN["run_job"]
-//!     RUN --> EXEC["execute_docker<br/>container_env: expose_secret"]
+//!     RUN --> EXEC["Docker / command / script executor<br/>expose_secret at spawn"]
 //!     RELOAD["do_reload"] -->|rebuild| MAP
 //! ```
 //!

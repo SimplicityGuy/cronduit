@@ -65,7 +65,7 @@
 //!         +job name: Arc~BTreeMap~String,SecretString~~
 //!     }
 //!     JobConfig --> DockerJobConfig : serialize_config_json -> config_json -> deserialize
-//!     JobConfig --> JobEnvMap : build_job_env_map (in memory, rebuilt on reload) -> execute_docker env
+//!     JobConfig --> JobEnvMap : build_job_env_map (in memory, rebuilt on reload) -> job executors
 //! ```
 //!
 //! ## Parity table
@@ -73,7 +73,7 @@
 //! | DockerJobConfig field | JobConfig field  | serialize_config_json  | compute_config_hash | apply_defaults decision | Notes |
 //! |---|---|---|---|---|---|
 //! | `image`           | `image`          | yes                    | yes                 | mergeable               | Falls back to `[defaults].image` |
-//! | (`env` argument)  | `env`            | keys only (`env_keys`) | excluded            | per-job only (secret)   | T-02-03: values are `SecretString`, never hashed/logged. Not a `DockerJobConfig` field: values reach `execute_docker` via `scheduler::job_env` |
+//! | (`env` argument)  | `env`            | keys only (`env_keys`) | excluded            | per-job only (secret)   | T-02-03: values are `SecretString`, never hashed/logged. Not a `DockerJobConfig` field: values reach job executors via `scheduler::job_env` |
 //! | `volumes`         | `volumes`        | yes                    | yes                 | mergeable               | Per-job REPLACES defaults (no concatenation) |
 //! | `cmd`             | `cmd`            | yes                    | yes                 | per-job only            | NOT in `DefaultsConfig`. `Some(vec![])` is distinct from `None` |
 //! | `network`         | `network`        | yes                    | yes                 | mergeable               | Includes `container:<name>` VPN mode -- marquee feature |
