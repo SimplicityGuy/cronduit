@@ -78,7 +78,7 @@ chrono = { version = "0.4.44", default-features = false, features = ["std", "ser
 chrono-tz = "0.10.4"
 
 # Docker API client (DOCKER-01)
-bollard = "0.21"
+bollard = "0.22"
 futures-util = "0.3"
 
 # Process execution
@@ -132,8 +132,8 @@ rand = "0.10"
 hex = "0.4"
 
 # Metrics (OPS-02)
-metrics = "0.24"
-metrics-exporter-prometheus = "0.18"
+metrics = "0.25"
+metrics-exporter-prometheus = "0.19"
 
 # SSE streaming
 async-stream = "0.3"
@@ -153,7 +153,7 @@ integration = []
 
 [dev-dependencies]
 # Retain rustls Docker TLS support previously enabled by testcontainers, in tests only.
-bollard = { version = "0.21", features = ["ssl"] }
+bollard = { version = "0.22", features = ["ssl"] }
 assert_cmd = "2"
 predicates = "3"
 tower = { version = "0.5", features = ["util"] }
