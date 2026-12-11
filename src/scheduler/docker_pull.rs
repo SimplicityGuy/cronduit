@@ -148,7 +148,13 @@ pub async fn image_exists_locally(
     docker: &Docker,
     image: &str,
 ) -> Result<Option<String>, bollard::errors::Error> {
-    match docker.inspect_image(image).await {
+    match docker
+        .inspect_image(
+            image,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        )
+        .await
+    {
         Ok(info) => {
             // Extract digest from repo_digests (first sha256 portion).
             let digest = info.repo_digests.and_then(|digests| {

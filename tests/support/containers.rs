@@ -166,7 +166,14 @@ impl OwnedContainer {
 
     async fn prepare_image(&self, kind: Image) -> Result<()> {
         let image = Self::image(kind);
-        match self.docker.inspect_image(image).await {
+        match self
+            .docker
+            .inspect_image(
+                image,
+                None::<bollard::query_parameters::InspectImageOptions>,
+            )
+            .await
+        {
             Ok(_) => {}
             Err(Error::DockerResponseServerError {
                 status_code: 404, ..

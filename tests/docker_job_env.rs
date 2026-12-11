@@ -57,7 +57,13 @@ fn write_config(file: &Path, body: &str) {
 /// `configured` as its `Env`: the image's own env, overridden by the
 /// configured pairs. Sorted for comparison.
 async fn expected_env(docker: &Docker, configured: &[(&str, &str)]) -> Vec<String> {
-    let image = docker.inspect_image(IMAGE).await.expect("inspect image");
+    let image = docker
+        .inspect_image(
+            IMAGE,
+            None::<bollard::query_parameters::InspectImageOptions>,
+        )
+        .await
+        .expect("inspect image");
     let mut env: BTreeMap<String, String> = image
         .config
         .and_then(|c| c.env)
